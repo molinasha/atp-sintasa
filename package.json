@@ -1,0 +1,14 @@
+{
+  "name": "atp-sintasa",
+  "private": true,
+  "type": "module",
+  "description": "Animación molecular de la ATP sintasa mitocondrial (three.js): página interactiva y video generados desde el mismo código",
+  "scripts": {
+    "video": "node render.mjs",
+    "capturas": "node render.mjs --shots 4,14,30,56"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.0",
+    "three": "0.170.0"
+  }
+}

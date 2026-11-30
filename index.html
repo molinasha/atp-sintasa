@@ -1,0 +1,611 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ATP sintasa</title>
+<style>
+  :root { --ink: #e9eef5; --dim: #9fb0c4; --panel: rgba(8, 16, 28, 0.72); --line: rgba(160, 190, 220, 0.22); --accent: #ffcf6b; --cyan: #8ff4ff; }
+  html, body { margin: 0; height: 100%; background: #050b14; color: var(--ink); font: 14px/1.45 system-ui, "Segoe UI", sans-serif; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+  .lab { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font-size: 12.5px; letter-spacing: .02em; color: var(--ink); text-shadow: 0 1px 3px #000, 0 0 8px #000; transition: opacity .5s; padding-bottom: 14px; }
+  .lab::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 1px; height: 12px; background: linear-gradient(var(--dim), transparent); }
+  .lab b { font-weight: 600; }
+  #caption { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); width: min(780px, calc(100vw - 32px)); text-align: center; font-size: 17px; line-height: 1.5; text-shadow: 0 1px 4px #000, 0 0 14px #000; transition: opacity .6s; }
+  #title { position: fixed; left: 24px; top: 18px; }
+  #title h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: .01em; }
+  #title p { margin: 2px 0 0; color: var(--dim); font-size: 13px; }
+  #panel { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 18px; align-items: center; flex-wrap: wrap; justify-content: center; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 16px; backdrop-filter: blur(6px); max-width: calc(100vw - 32px); box-sizing: border-box; }
+  #panel label { color: var(--dim); font-size: 12.5px; display: flex; align-items: center; gap: 8px; }
+  #dp { width: 170px; accent-color: var(--cyan); }
+  .num { font-variant-numeric: tabular-nums; color: var(--ink); }
+  .chips { display: flex; gap: 6px; }
+  .chip { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 12px; border: 1px solid var(--line); color: var(--dim); transition: all .25s; }
+  .chip[data-s="T"] { background: var(--accent); color: #241500; border-color: var(--accent); }
+  .chip[data-s="L"] { background: rgba(255, 207, 107, .25); color: var(--ink); }
+  button { background: transparent; color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 12.5px; cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  button[aria-pressed="true"] { background: rgba(143, 244, 255, .14); border-color: var(--cyan); }
+  #legend { position: fixed; right: 20px; top: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 12px; color: var(--dim); display: grid; gap: 4px; }
+  #legend span { display: flex; gap: 8px; align-items: center; }
+  #legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  body.video #panel button, body.video #panel label, body.video .hint { display: none; }
+  body.video #panel { bottom: 22px; }
+  .hint { color: var(--dim); font-size: 12px; }
+  @media (max-width: 700px) { #legend { display: none; } #caption { font-size: 15px; bottom: 150px; } #title h1 { font-size: 17px; } }
+</style>
+<script>
+  // Usa la copia local de three.js cuando se sirve desde localhost (render, tras npm install); si no, la de jsDelivr.
+  const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  const base = local ? "./node_modules/three/" : "https://cdn.jsdelivr.net/npm/three@0.170.0/";
+  document.write('<script type="importmap">' + JSON.stringify({ imports: { three: base + "build/three.module.js", "three/addons/": base + "examples/jsm/" } }) + "<\/script>");
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+<div id="title"><h1>ATP sintasa</h1><p>Membrana interna de la mitocondria · 1 unidad ≈ 1 nm</p></div>
+<div id="legend">
+  <span><i style="background:#e8955a"></i>anillo c (8 subunidades)</span>
+  <span><i style="background:#d9534f"></i>eje γ · <i style="background:#f0c05a"></i>ε</span>
+  <span><i style="background:#8fb8e8"></i>α · <i style="background:#3a72bf"></i>β (catalítica)</span>
+  <span><i style="background:#b07cc6"></i>subunidad a · <i style="background:#6fbf7f"></i>tallo b · <i style="background:#c9d36a"></i>OSCP</span>
+  <span><i style="background:#8ff4ff;box-shadow:0 0 6px #8ff4ff"></i>H⁺ · <i style="background:#f2a33a;box-shadow:0 0 6px #f2a33a"></i>fosfatos</span>
+</div>
+<div id="caption"></div>
+<div id="panel">
+  <label>Δp <input id="dp" type="range" min="120" max="240" step="1" value="210"> <span class="num" id="dpv">210 mV</span></label>
+  <span class="num" id="read"></span>
+  <span class="chips" title="Estado de los tres sitios β: O abierto, L flojo (ADP + Pi), T apretado (ATP)"><span class="chip" id="b0">O</span><span class="chip" id="b1">L</span><span class="chip" id="b2">T</span></span>
+  <button id="tour" aria-pressed="true">Recorrido guiado</button>
+  <button id="cut" aria-pressed="true">Corte frontal</button>
+  <button id="pause" aria-pressed="false">Pausa</button>
+  <span class="hint">Arrastra para girar · rueda para acercar</span>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+const params = new URLSearchParams(location.search);
+const VIDEO = params.has("video");
+if (VIDEO) document.body.classList.add("video");
+
+// ---------------- Modelo (mismos números que la figura de banco) ----------------
+const F = 96485, C_RING = 8, ATP_PER_TURN = 3, H_PER_ATP = C_RING / ATP_PER_TURN, DG_ATP = 50000, DP_REST = 210;
+const drive = (dp) => H_PER_ATP * F * (dp / 1000) - DG_ATP;
+const DP_STALL = (DG_ATP / (H_PER_ATP * F)) * 1000; // ≈ 194 mV
+const turnsPerSecond = (dp) => 0.12 * (drive(dp) / drive(DP_REST));
+const TAU = Math.PI * 2, DEG = Math.PI / 180;
+const frac = (v) => v - Math.floor(v);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const smooth = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lerp = (a, b, t) => a + (b - a) * t;
+
+function rng(seed) { return () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+// Ruido suave y determinista: suma de senos con frecuencias irracionales.
+function wobbler(seed, amp = 1, speed = 1) {
+  const r = rng(seed);
+  const terms = [0, 1, 2].map(() => [0, 1, 2].map(() => [0.3 + r() * 1.2, r() * TAU]));
+  return (t, out = new THREE.Vector3()) => out.set(
+    ...terms.map((axis) => amp * axis.reduce((s, [f, ph]) => s + Math.sin(t * f * speed + ph), 0) / 3));
+}
+
+// Coordenadas: el eje del motor es y (arriba = matriz). Ángulo a crece con rotation.y (antihorario visto desde la matriz).
+const polar = (r, a, y) => new THREE.Vector3(r * Math.cos(a), y, -r * Math.sin(a));
+
+// ---------------- Escena ----------------
+const canvas = document.getElementById("c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: VIDEO });
+renderer.setPixelRatio(VIDEO ? 1 : Math.min(devicePixelRatio, 1.5));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+const BG = new THREE.Color("#06101d");
+scene.background = BG;
+scene.fog = new THREE.FogExp2(BG, 0.021);
+const camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.5, 300);
+
+scene.add(new THREE.HemisphereLight("#bcd6ff", "#3a2a1c", 1.15));
+const key = new THREE.DirectionalLight("#fff3e0", 2.3); key.position.set(-14, 22, 18); scene.add(key);
+const rim = new THREE.DirectionalLight("#7fd8ff", 1.6); rim.position.set(10, 6, -22); scene.add(rim);
+const fill = new THREE.PointLight("#ffd9a0", 14, 30, 1.5); fill.position.set(0, 2, 10); scene.add(fill);
+
+const SPH = new THREE.IcosahedronGeometry(1, 2);
+const SPH_HI = new THREE.IcosahedronGeometry(1, 3);
+const baseMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.52, metalness: 0.0 });
+
+// ---- SDF para modelar subunidades como cúmulos de pseudo-átomos ----
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+function sdCapsule(p, a, b, r) {
+  const pa = p.clone().sub(a), ba = b.clone().sub(a);
+  const h = clamp(pa.dot(ba) / ba.dot(ba), 0, 1);
+  return pa.sub(ba.multiplyScalar(h)).length() - r;
+}
+function sdEllipsoid(p, c, rad) {
+  const q = p.clone().sub(c);
+  const k0 = Math.hypot(q.x / rad.x, q.y / rad.y, q.z / rad.z);
+  const k1 = Math.hypot(q.x / (rad.x * rad.x), q.y / (rad.y * rad.y), q.z / (rad.z * rad.z));
+  return k1 === 0 ? -Math.min(rad.x, rad.y, rad.z) : (k0 * (k0 - 1)) / k1;
+}
+const smin = (a, b, k = 0.6) => { const h = clamp(0.5 + (0.5 * (b - a)) / k, 0, 1); return lerp(b, a, h) - k * h * (1 - h); };
+function tube(points, r) { return (p) => { let d = Infinity; for (let i = 1; i < points.length; i++) d = Math.min(d, sdCapsule(p, points[i - 1], points[i], r)); return d; }; }
+
+function cluster(sdf, box, { color, seed = 1, spacing = 0.6, rad = 0.42, vary = 0.05, shell = 1.7, material = baseMat }) {
+  const r = rng(seed);
+  const pts = [];
+  const p = new THREE.Vector3();
+  for (let x = box[0]; x <= box[3]; x += spacing)
+    for (let y = box[1]; y <= box[4]; y += spacing)
+      for (let z = box[2]; z <= box[5]; z += spacing) {
+        p.set(x + (r() - 0.5) * spacing * 0.6, y + (r() - 0.5) * spacing * 0.6, z + (r() - 0.5) * spacing * 0.6);
+        const d = sdf(p);
+        if (d < 0 && d > -spacing * shell) pts.push(p.clone());
+      }
+  const mesh = new THREE.InstancedMesh(SPH, material, pts.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), c = new THREE.Color();
+  const base = new THREE.Color(color), hsl = {};
+  base.getHSL(hsl);
+  pts.forEach((pt, i) => {
+    const k = rad * (0.88 + r() * 0.3);
+    m.compose(pt, q, s.set(k, k, k));
+    mesh.setMatrixAt(i, m);
+    c.setHSL(hsl.h + (r() - 0.5) * vary * 0.4, clamp(hsl.s + (r() - 0.5) * vary * 2, 0, 1), clamp(hsl.l + (r() - 0.5) * vary * 2.4, 0, 1));
+    mesh.setColorAt(i, c);
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  return mesh;
+}
+
+// Cada subunidad vive en un grupo que tiembla un poco (agitación térmica).
+const jiggles = [];
+function jiggly(obj, seed, amp = 0.05, rot = 0.006) {
+  const w = wobbler(seed, amp, 2.2), wr = wobbler(seed + 99, rot, 1.7);
+  const p0 = obj.position.clone(), r0 = obj.rotation.clone();
+  jiggles.push((t) => { const d = w(t); obj.position.copy(p0).add(d); const e = wr(t); obj.rotation.set(r0.x + e.x, r0.y + e.y, r0.z + e.z); });
+  return obj;
+}
+
+const COL = { c: "#e8955a", gamma: "#d9534f", eps: "#f0c05a", alpha: "#8fb8e8", beta: "#3a72bf", a: "#b07cc6", b: "#6fbf7f", oscp: "#c9d36a" };
+const PHI_S = 0;                    // el estator mira hacia +x
+const MEM = { head: 2.45, half: 2.55 };
+
+// ---- Rotor: anillo c₈ + ε + γ ----
+const rotor = new THREE.Group(); scene.add(rotor);
+const cSites = [];
+for (let k = 0; k < C_RING; k++) {
+  const g = new THREE.Group(); g.rotation.y = (k * TAU) / C_RING;
+  const sdf = (p) => smin(smin(
+    sdCapsule(p, V(1.5, -2.9, 0), V(1.5, 2.9, 0), 0.62),
+    sdCapsule(p, V(2.55, -2.9, 0.3), V(2.55, 2.7, -0.3), 0.62), 0.5),
+    sdCapsule(p, V(1.5, 3.05, 0), V(2.55, 2.85, -0.2), 0.5), 0.4);
+  const inner = new THREE.Group(); inner.add(cluster(sdf, [0.6, -3.7, -1.2, 3.4, 3.8, 1.2], { color: COL.c, seed: 10 + k, spacing: 0.55, rad: 0.38 }));
+  g.add(jiggly(inner, 200 + k, 0.03, 0.004));
+  // Sitio de unión (Glu58) en la hélice externa, a media membrana.
+  const site = new THREE.Object3D(); site.position.set(3.2, 0, 0); g.add(site);
+  cSites.push(site);
+  rotor.add(g);
+}
+const eps = cluster((p) => smin(sdEllipsoid(p, V(0, 3.9, 0), V(1.9, 0.9, 1.9)), sdEllipsoid(p, V(0.9, 4.6, 0.6), V(1.0, 0.8, 1.0)), 0.5), [-2.6, 2.6, -2.6, 2.6, 5.8, 2.6], { color: COL.eps, seed: 31, spacing: 0.52, rad: 0.38 });
+rotor.add(jiggly(new THREE.Group().add(eps), 301, 0.03));
+// γ: espiral superenrollada algo curvada, con un pie excéntrico que apunta a a = 30°.
+const camDir = new THREE.Vector3(Math.cos(30 * DEG), 0, -Math.sin(30 * DEG));
+const helixA = [], helixB = [];
+for (let i = 0; i <= 40; i++) {
+  const y = 4.2 + (i / 40) * 10.4, ph = (i / 40) * 5 * Math.PI, lean = 0.55 * Math.sin(((y - 4.2) / 10.4) * Math.PI);
+  helixA.push(V(0.48 * Math.cos(ph), y, 0.48 * Math.sin(ph)).addScaledVector(camDir, lean));
+  helixB.push(V(-0.48 * Math.cos(ph), y, -0.48 * Math.sin(ph)).addScaledVector(camDir, lean));
+}
+const footC = camDir.clone().multiplyScalar(1.5).setY(5.6);
+const gammaSdf = (p) => smin(Math.min(tube(helixA, 0.5)(p), tube(helixB, 0.5)(p)), sdEllipsoid(p, footC, V(1.5, 0.95, 1.3)), 0.6);
+rotor.add(jiggly(new THREE.Group().add(cluster(gammaSdf, [-2.4, 3.6, -2.4, 2.6, 15.2, 2.4], { color: COL.gamma, seed: 41, spacing: 0.5, rad: 0.36 })), 401, 0.025));
+
+// ---- Cabeza α₃β₃ ----
+const HEAD = { r: 3.15, y: 10.2 };
+const headParts = [];
+const alphaMats = [];
+for (let i = 0; i < 6; i++) {
+  const beta = i % 2 === 1;
+  const a = (270 + i * 60) * DEG;      // α al frente (a = 270°), β en 330°, 90°, 210°
+  const g = new THREE.Group(); g.rotation.y = a; scene.add(g);
+  const rad = V(2.15, 4.1, 2.05);
+  const body = (p) => smin(sdEllipsoid(p, V(HEAD.r, HEAD.y, 0), rad), sdEllipsoid(p, V(HEAD.r + 0.7, HEAD.y + 2.9, 0), V(1.5, 1.4, 1.5)), 0.7);
+  const box = [0.4, 5.6, -2.6, 6.2, 15.4, 2.6];
+  const color = beta ? COL.beta : COL.alpha;
+  if (!beta) {
+    const mat = baseMat.clone(); alphaMats.push({ mat, front: i === 0 });
+    g.add(jiggly(new THREE.Group().add(cluster(body, box, { color, seed: 50 + i, material: mat })), 500 + i, 0.035));
+    headParts.push({ g, beta, a, mat });
+    continue;
+  }
+  // β en dos partes: arriba fija; abajo (dominio de unión a nucleótido) bisagra que se abre hacia afuera.
+  const HINGE = V(HEAD.r + 1.6, 9.6, 0);
+  const upper = cluster((p) => Math.max(body(p), 9.6 - p.y), box, { color, seed: 60 + i });
+  const lowerMesh = cluster((p) => Math.max(body(p), p.y - 9.6), box, { color, seed: 70 + i });
+  lowerMesh.position.sub(HINGE);
+  const lower = new THREE.Group(); lower.position.copy(HINGE); lower.add(lowerMesh);
+  const site = new THREE.Object3D(); site.position.set(4.1 - HINGE.x, 8.0 - HINGE.y, 1.9); lower.add(site);
+  g.add(jiggly(new THREE.Group().add(upper), 600 + i, 0.035));
+  g.add(lower);
+  headParts.push({ g, beta, a, lower, site });
+}
+const betas = headParts.filter((h) => h.beta); // a = 330°, 90°, 210°
+betas.sort((p, q) => frac(p.a / TAU) - frac(q.a / TAU));   // orden por ángulo: 90°, 210°, 330°
+
+// ---- Estator: subunidad a, tallo b, OSCP ----
+const aCenter = polar(5.25, PHI_S, 0);
+const aSub = cluster((p) => smin(sdEllipsoid(p, aCenter, V(1.6, 2.7, 2.5)), sdEllipsoid(p, aCenter.clone().add(V(0.9, -0.6, -1.2)), V(1.2, 1.8, 1.4)), 0.6), [2.6, -3.6, -4.4, 8.2, 3.4, 3.8], { color: COL.a, seed: 81, spacing: 0.52, rad: 0.4 });
+scene.add(jiggly(new THREE.Group().add(aSub), 801, 0.03));
+const bPath = [V(5.6, 1.5, -1.6), V(6.6, 4.5, -1.4), V(6.8, 8.5, -1.0), V(6.4, 12.4, -0.6), V(4.9, 15.0, 0), V(2.4, 16.2, 0.3)];
+const bSdf = (p) => smin(tube(bPath, 0.62)(p), smin(sdEllipsoid(p, V(6.5, 5.6, -1.1), V(1.2, 2.6, 1.2)), sdEllipsoid(p, V(6.4, 10.2, -0.8), V(1.0, 2.0, 1.0)), 0.5), 0.5);
+scene.add(jiggly(new THREE.Group().add(cluster(bSdf, [3.8, 0.5, -3.2, 8.4, 17.2, 1.6], { color: COL.b, seed: 91, spacing: 0.5, rad: 0.36 })), 901, 0.04));
+const oscp = cluster((p) => smin(sdEllipsoid(p, V(1.0, 15.9, 0.1), V(2.3, 1.2, 2.0)), sdEllipsoid(p, V(2.6, 16.3, 0.3), V(1.1, 0.9, 1.1)), 0.5), [-1.8, 14.2, -2.4, 4.2, 17.6, 2.6], { color: COL.oscp, seed: 95, spacing: 0.5, rad: 0.38 });
+scene.add(jiggly(new THREE.Group().add(oscp), 951, 0.03));
+
+// ---------------- Bicapa lipídica ----------------
+const lipid = { heads: [], n: 0 };
+{
+  const r = rng(7);
+  const spots = [];
+  const S = 0.86, EXT = 26;
+  for (const side of [1, -1])
+    for (let x = -EXT; x <= EXT; x += S)
+      for (let z = -EXT; z <= EXT; z += S * 0.866) {
+        const px = x + ((Math.round(z / (S * 0.866)) & 1) * S) / 2 + (r() - 0.5) * 0.2, pz = z + (r() - 0.5) * 0.2;
+        if (Math.hypot(px, pz) > EXT) continue;
+        if (Math.hypot(px, pz) < 3.6) continue;                                        // anillo c
+        if (Math.hypot(px - aCenter.x, pz - aCenter.z) < 2.9) continue;                // subunidad a
+        spots.push({ x: px, z: pz, side, cut: pz > 0.4 && Math.abs(px) < 7 + pz * 0.75, seed: r() * 1000, tint: r() });
+      }
+  lipid.spots = spots;
+  const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 });
+  const tailMat = new THREE.MeshStandardMaterial({ color: "#d9c89a", roughness: 0.75 });
+  const tailGeo = new THREE.CapsuleGeometry(0.17, 1.55, 3, 8);
+  lipid.headMesh = new THREE.InstancedMesh(SPH, headMat, spots.length);
+  lipid.tailMesh = new THREE.InstancedMesh(tailGeo, tailMat, spots.length * 2);
+  const c = new THREE.Color();
+  spots.forEach((s, i) => {
+    const pick = s.tint < 0.07 ? "#d77fae" : s.tint < 0.3 ? "#e9cfa8" : "#dcc29a";   // ~7 % cardiolipina, rosa
+    c.set(pick).offsetHSL(0, 0, (s.tint - 0.5) * 0.06);
+    lipid.headMesh.setColorAt(i, c);
+  });
+  scene.add(lipid.headMesh, lipid.tailMesh);
+}
+function updateLipids(t, cut) {
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), s = new THREE.Vector3(), p = new THREE.Vector3();
+  let h = 0, k = 0;
+  for (const L of lipid.spots) {
+    const hide = cut && L.cut;
+    const bob = 0.18 * Math.sin(t * 1.3 + L.seed) + 0.08 * Math.sin(t * 2.9 + L.seed * 1.7);
+    const y = L.side * (MEM.head + bob);
+    p.set(L.x + 0.06 * Math.sin(t * 1.1 + L.seed * 2.3), y, L.z + 0.06 * Math.cos(t * 0.9 + L.seed));
+    const sc = hide ? 0 : 0.43;
+    m.compose(p, q.identity(), s.set(sc, sc, sc)); lipid.headMesh.setMatrixAt(h++, m);
+    for (const off of [-0.2, 0.2]) {
+      const tilt = 0.16 * Math.sin(t * 1.6 + L.seed + off * 9);
+      e.set(tilt, 0, 0.14 * Math.sin(t * 1.2 + L.seed * 3 + off * 5) + off * 0.3);
+      q.setFromEuler(e);
+      const ts = hide ? 0 : 1;
+      p.set(L.x + off * 0.9, L.side * (MEM.head - 1.25 + bob * 0.4), L.z);
+      m.compose(p, q, s.set(ts, ts, ts)); lipid.tailMesh.setMatrixAt(k++, m);
+    }
+  }
+  lipid.headMesh.instanceMatrix.needsUpdate = true;
+  lipid.tailMesh.instanceMatrix.needsUpdate = true;
+}
+
+// ---------------- Moléculas: H⁺, ADP, Pi, ATP ----------------
+const protonMat = new THREE.MeshStandardMaterial({ color: "#bffaff", emissive: "#5ff0ff", emissiveIntensity: 2.2, roughness: 0.3 });
+const makeProton = () => { const m = new THREE.Mesh(SPH_HI, protonMat); m.scale.setScalar(0.3); scene.add(m); return m; };
+const phosMat = new THREE.MeshStandardMaterial({ color: "#f6b04a", emissive: "#f29a2a", emissiveIntensity: 0.9, roughness: 0.35 });
+const phosHot = new THREE.MeshStandardMaterial({ color: "#ffd27a", emissive: "#ffb03a", emissiveIntensity: 2.4, roughness: 0.3 });
+const adenMat = new THREE.MeshStandardMaterial({ color: "#9a86d8", roughness: 0.45 });
+const riboMat = new THREE.MeshStandardMaterial({ color: "#efe4c8", roughness: 0.5 });
+function nucleotide(nP, hot = false) {
+  const g = new THREE.Group();
+  const add = (mat, x, y, z, r) => { const m = new THREE.Mesh(SPH_HI, mat); m.position.set(x, y, z); m.scale.setScalar(r); g.add(m); };
+  add(adenMat, -0.95, 0.15, 0, 0.36); add(adenMat, -0.55, 0.42, 0.1, 0.32);
+  add(riboMat, -0.15, -0.05, 0, 0.3);
+  for (let i = 0; i < nP; i++) add(i === nP - 1 && hot ? phosHot : phosMat, 0.3 + i * 0.42, -0.12 + (i % 2) * 0.08, 0, 0.25);
+  scene.add(g);
+  return g;
+}
+function phosphate() { const g = new THREE.Group(); const m = new THREE.Mesh(SPH_HI, phosMat); m.scale.setScalar(0.27); g.add(m); scene.add(g); return g; }
+
+// Por sitio β: ATP que sale, ADP + Pi que llegan, ATP formado.
+const sites = betas.map((b, i) => ({
+  ...b, i,
+  atp: nucleotide(3, true), adp: nucleotide(2), pi: phosphate(),
+  wob: wobbler(1000 + i, 0.25, 3), wob2: wobbler(1100 + i, 0.25, 3.3),
+  far: polar(15, b.a + 0.25, 8.5), farP: polar(15, b.a - 0.3, 6.2), exit: polar(10.5, b.a + 0.15, 7.6),
+}));
+const freeAtp = [];          // ATP ya liberados que difunden por la matriz
+const freeR = rng(4242);
+function spawnFree(pos) {
+  const g = nucleotide(3, false);
+  g.position.copy(pos);
+  freeAtp.push({ g, v: new THREE.Vector3(), age: 0, spin: new THREE.Vector3(freeR(), freeR(), freeR()) });
+  if (freeAtp.length > 16) { const old = freeAtp.shift(); scene.remove(old.g); }
+}
+
+// H⁺ libres: muchos en el espacio intermembrana, pocos en la matriz.
+const pools = [];
+function pool(n, seed, box) {
+  const r = rng(seed);
+  for (let i = 0; i < n; i++) {
+    const m = makeProton();
+    const base = new THREE.Vector3(lerp(box[0], box[3], r()), lerp(box[1], box[4], r()), lerp(box[2], box[5], r()));
+    if (Math.hypot(base.x, base.z) < 8) base.x += Math.sign(base.x || 1) * 8;
+    pools.push({ m, base, w: wobbler(seed * 100 + i, 1.6, 0.35) });
+  }
+}
+pool(80, 3, [-20, -10.5, -18, 20, -3.4, 16]);
+pool(9, 5, [-20, 4, -18, 20, 18, 14]);
+
+const carried = cSites.map(() => makeProton());
+const inP = makeProton(), outP = makeProton();
+const PSI_IN = 7 * DEG, PSI_OUT = 322 * DEG, STEP = TAU / C_RING;
+const sitePos = (psi) => polar(3.2, psi, 0);
+const inletPath = [V(9.5, -7.5, 4.5), V(6.8, -4.6, 1.2), V(5.6, -3.0, 0.4), V(4.3, -1.2, 0.2), sitePos(PSI_IN)];
+const outletPath = [sitePos(PSI_OUT), V(4.0, 0.9, 1.6), V(4.9, 2.6, 1.9), V(6.2, 4.2, 2.1), V(9.5, 8.5, 4.5)];
+function along(pts, u) {
+  const lens = []; let tot = 0;
+  for (let i = 1; i < pts.length; i++) { const l = pts[i].distanceTo(pts[i - 1]); lens.push(l); tot += l; }
+  let t = clamp(u, 0, 1) * tot;
+  for (let i = 0; i < lens.length; i++) { if (t <= lens[i] || i === lens.length - 1) return pts[i].clone().lerp(pts[i + 1], lens[i] ? t / lens[i] : 0); t -= lens[i]; }
+}
+const inW = wobbler(7001, 0.35, 2), outW = wobbler(7002, 0.35, 2);
+
+// ---------------- Etiquetas ----------------
+const labelsEl = document.getElementById("labels");
+const labels = [
+  { html: "<b>Matriz</b> · pocos H⁺", at: () => V(-15, 13, -4) },
+  { html: "<b>Espacio intermembrana</b> · muchos H⁺", at: () => V(-13, -6.5, 4) },
+  { html: "Membrana interna", at: () => V(-17, 2.6, 6) },
+  { html: "<b>α₃β₃</b> · cabeza fija (F₁)", at: () => V(-3.6, 15.6, 0) },
+  { html: "<b>γ</b> gira", at: () => footC.clone().applyAxisAngle(V(0, 1, 0), rotor.rotation.y).add(V(0, 0.4, 0)) },
+  { html: "<b>anillo c₈</b> (F₀)", at: () => V(-3, 3.4, 2.4) },
+  { html: "<b>a</b> · semicanales de H⁺", at: () => V(6.2, 3.3, 1.5) },
+  { html: "<b>tallo b</b> + OSCP", at: () => V(7.2, 12.5, -0.8) },
+].map((l) => { const el = document.createElement("div"); el.className = "lab"; el.innerHTML = l.html; labelsEl.appendChild(el); return { ...l, el, alpha: 1, want: 1 }; });
+function drawLabels() {
+  const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
+  for (const l of labels) {
+    const p = l.at().project(camera);
+    l.alpha += (l.want - l.alpha) * 0.12;
+    const vis = p.z < 1 && Math.abs(p.x) < 1.05 && Math.abs(p.y) < 1.05;
+    l.el.style.opacity = vis ? l.alpha.toFixed(2) : 0;
+    l.el.style.left = ((p.x + 1) / 2) * w + "px";
+    l.el.style.top = ((1 - p.y) / 2) * h + "px";
+  }
+}
+
+// ---------------- Cámara, controles y recorrido ----------------
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.target.set(0, 5.5, 0); controls.minDistance = 10; controls.maxDistance = 90;
+camera.position.set(-14, 12, 36);
+
+const SHOTS = {
+  wide:  { target: V(0, 5.5, 0), az: -18, el: 12, dist: 44 },
+  memb:  { target: V(3.5, 0.2, 0), az: 18, el: 4, dist: 23 },
+  head:  { target: V(0, 9.2, 0), az: -10, el: 14, dist: 33 },
+  low:   { target: V(0, 6.8, 0), az: 30, el: 5, dist: 42 },
+};
+const TOUR = [
+  { t: 0, shot: "wide", cut: false, dp: 210, labels: [0, 1, 2, 3, 5, 7], text: "La ATP sintasa es un motor molecular en la membrana interna de la mitocondria. Tiene dos partes: F₀ en la membrana y F₁ en la matriz." },
+  { t: 9, shot: "memb", cut: true, dp: 210, labels: [5, 6], text: "Los H⁺ bajan por su gradiente: entran desde el espacio intermembrana por un semicanal de la subunidad a y se pegan a una subunidad c." },
+  { t: 17, shot: "memb", cut: true, dp: 210, labels: [5, 6], text: "Cada subunidad c carga su H⁺ casi una vuelta completa y lo suelta por el otro semicanal hacia la matriz. Ocho H⁺ = una vuelta del anillo." },
+  { t: 25, shot: "head", cut: true, dp: 210, labels: [3, 4], text: "El anillo arrastra al eje γ, que gira dentro de la cabeza α₃β₃. La cabeza no gira: el tallo b la sujeta como un estator." },
+  { t: 33, shot: "head", cut: true, dp: 210, labels: [4], text: "Al pasar, γ deforma cada β: abierta (O) recibe ADP + Pi, floja (L) los retiene y apretada (T) los une en ATP. Al reabrirse, el ATP sale." },
+  { t: 43, shot: "wide", cut: true, dp: 210, labels: [0, 1], text: `Una vuelta: 8 H⁺ y 3 ATP, o sea ${H_PER_ATP.toFixed(2)} H⁺ por ATP. La enzima real da del orden de 100 vueltas por segundo; aquí va muy despacio.` },
+  { t: 51, shot: "low", cut: true, dp: 170, labels: [0, 1], text: `Si el gradiente cae por debajo de ≈${Math.round(DP_STALL)} mV, ya no paga el costo del ATP (≈50 kJ/mol): el motor gira al revés, gasta ATP y bombea H⁺.` },
+  { t: 61, shot: "wide", cut: false, dp: 210, labels: [0, 1, 2, 3, 5, 7], text: "Con el gradiente restaurado vuelve a sintetizar. La misma máquina sirve en ambos sentidos: la energía del gradiente y la del ATP son intercambiables." },
+];
+const TOUR_END = 70;
+const camState = { target: SHOTS.wide.target.clone(), az: SHOTS.wide.az, el: SHOTS.wide.el, dist: SHOTS.wide.dist };
+function placeCamera(s) {
+  const az = s.az * DEG, el = s.el * DEG;
+  camera.position.set(s.target.x + s.dist * Math.cos(el) * Math.sin(az), s.target.y + s.dist * Math.sin(el), s.target.z + s.dist * Math.cos(el) * Math.cos(az));
+  camera.lookAt(s.target);
+}
+
+// ---------------- Estado de la simulación ----------------
+const ui = { dp: document.getElementById("dp"), dpv: document.getElementById("dpv"), read: document.getElementById("read"), chips: [0, 1, 2].map((i) => document.getElementById("b" + i)), tour: document.getElementById("tour"), cut: document.getElementById("cut"), pause: document.getElementById("pause"), caption: document.getElementById("caption") };
+const S = { t: 0, turns: 0.05, dp: DP_REST, dpGoal: DP_REST, made: 0, protons: 0, touring: true, tourT: 0, cut: true, cutAmt: 0, paused: false, step: -1 };
+const phaseOf = (turns, i) => frac(turns - i / 3);
+const STATE = (p) => (p < 1 / 3 ? "O" : p < 2 / 3 ? "L" : "T");
+// Inclinación del dominio inferior de β: abierto 24°, flojo 9°, apretado 0°.
+const tiltOf = (p) => { const o = 24, l = 9; if (p < 0.3) return o; if (p < 0.36) return lerp(o, l, smooth(0.3, 0.36, p)); if (p < 0.64) return l; if (p < 0.7) return lerp(l, 0, smooth(0.64, 0.7, p)); if (p < 0.97) return 0; return lerp(0, o, smooth(0.97, 1, p)); };
+
+function step(dt) {
+  if (S.touring) {
+    S.tourT += dt;
+    if (S.tourT >= TOUR_END) { if (VIDEO) S.tourT = TOUR_END; else S.tourT = 0; }
+    let k = 0; for (let i = 0; i < TOUR.length; i++) if (S.tourT >= TOUR[i].t) k = i;
+    const cur = TOUR[k];
+    if (k !== S.step) {
+      S.step = k;
+      ui.caption.style.opacity = 0;
+      setTimeout(() => { ui.caption.textContent = cur.text; ui.caption.style.opacity = 1; }, VIDEO ? 0 : 350);
+      if (VIDEO) { ui.caption.textContent = cur.text; ui.caption.style.opacity = 1; }
+      labels.forEach((l, i) => (l.want = cur.labels.includes(i) ? 1 : 0));
+    }
+    S.dpGoal = cur.dp; S.cut = cur.cut;
+    const shot = SHOTS[cur.shot], ease = 1 - Math.exp(-dt / 1.6);
+    camState.target.lerp(shot.target, ease);
+    camState.az = lerp(camState.az, shot.az + 7 * Math.sin(S.t * 0.12), ease);
+    camState.el = lerp(camState.el, shot.el, ease);
+    camState.dist = lerp(camState.dist, shot.dist, ease);
+    placeCamera(camState);
+  }
+  S.dp += (S.dpGoal - S.dp) * (1 - Math.exp(-dt / 0.8));
+  S.cutAmt += ((S.cut ? 1 : 0) - S.cutAmt) * (1 - Math.exp(-dt / 0.35));
+  S.t += dt;
+  const before = S.turns;
+  S.turns += turnsPerSecond(S.dp) * dt;
+  S.protons += Math.floor(S.turns / (1 / C_RING)) - Math.floor(before / (1 / C_RING));
+  // Cruces de fase en cada β: al salir de T (p: 1 → 0) se libera un ATP; al revés, uno entra.
+  sites.forEach((s) => {
+    const a = before - s.i / 3, b = S.turns - s.i / 3;
+    if (Math.floor(b) > Math.floor(a)) S.made++;
+    if (Math.floor(b) < Math.floor(a)) S.made--;
+    // El ATP en salida se convierte en ATP libre al cruzar p = 0.2 (y al revés lo toma de la matriz).
+    const pa = frac(a), pb = frac(b);
+    if (Math.floor(b - 0.2) > Math.floor(a - 0.2)) spawnFree(s.exit.clone());
+    if (Math.floor(b - 0.2) < Math.floor(a - 0.2) && freeAtp.length) {
+      let best = 0; freeAtp.forEach((f, n) => { if (f.g.position.distanceTo(s.exit) < freeAtp[best].g.position.distanceTo(s.exit)) best = n; });
+      scene.remove(freeAtp[best].g); freeAtp.splice(best, 1);
+    }
+    void pa; void pb;
+  });
+  for (const f of freeAtp) {
+    f.age += dt;
+    f.v.add(V(freeR() - 0.5, freeR() - 0.5, freeR() - 0.5).multiplyScalar(dt * 9)).multiplyScalar(1 - dt * 2.2);
+    const out = V(f.g.position.x, 0, f.g.position.z).normalize().multiplyScalar(dt * 0.25);
+    f.g.position.add(f.v.clone().multiplyScalar(dt)).add(out);
+    if (f.g.position.y < 4.5) f.g.position.y = 4.5;
+    f.g.rotation.x += f.spin.x * dt; f.g.rotation.y += f.spin.y * dt; f.g.rotation.z += f.spin.z * dt;
+  }
+}
+
+function pose() {
+  const t = S.t;
+  rotor.rotation.y = S.turns * TAU;
+  jiggles.forEach((j) => j(t));
+  updateLipids(t, S.cutAmt > 0.5);
+  alphaMats.forEach(({ mat, front }) => { if (!front) return; const o = 1 - S.cutAmt; mat.transparent = o < 0.99; mat.opacity = o; mat.depthWrite = o > 0.5; });
+  headParts.find((h) => h.mat && alphaMats.find((m) => m.front && m.mat === h.mat)).g.visible = S.cutAmt < 0.98;
+  // Sitios β: bisagra y ligandos.
+  sites.forEach((s) => {
+    const p = phaseOf(S.turns, s.i);
+    s.lower.rotation.z = tiltOf(p) * DEG;
+    s.lower.updateMatrixWorld(true);
+    const site = s.site.getWorldPosition(new THREE.Vector3());
+    const loose = s.wob(t).multiplyScalar(0.35), tight = s.wob(t).multiplyScalar(0.08);
+    // ATP: en T, apretado en el sitio; de p = 0 a 0.2 sale hacia el punto de salida.
+    s.atp.visible = p >= 2 / 3 || p < 0.2;
+    if (p >= 2 / 3) s.atp.position.copy(site).add(tight);
+    else if (p < 0.2) s.atp.position.copy(site).lerp(s.exit, smooth(0.02, 0.2, p)).add(s.wob(t * 1.3).multiplyScalar(0.5 * Math.sin(Math.PI * p / 0.2)));
+    s.atp.rotation.set(0.3 + 0.1 * Math.sin(t * 2 + s.i), s.a + Math.PI / 2, 0.2);
+    // ADP y Pi: llegan de lejos de p = 0.2 a 0.33, quedan flojos hasta 2/3 y ahí se unen.
+    const show = p >= 0.2 && p < 2 / 3;
+    s.adp.visible = s.pi.visible = show;
+    if (show) {
+      const u = smooth(0.2, 0.33, p);
+      s.adp.position.copy(s.far).lerp(site, u).add(u < 1 ? s.wob(t).multiplyScalar(1.2 * (1 - u)) : loose);
+      s.pi.position.copy(s.farP).lerp(site.clone().add(V(0.9, -0.3, 0.5)), smooth(0.22, 0.34, p)).add(u < 1 ? s.wob2(t).multiplyScalar(1.2 * (1 - u)) : s.wob2(t).multiplyScalar(0.35));
+      s.adp.rotation.set(0.4 * Math.sin(t * 1.7 + s.i), s.a + Math.PI / 2 + 0.5 * Math.sin(t * 1.1), 0.3 * Math.sin(t * 2.3));
+      // Al final de L, el Pi se acerca al último fosfato del ADP.
+      if (p > 0.6) s.pi.position.lerp(s.adp.localToWorld(V(1.15, -0.12, 0)), smooth(0.6, 2 / 3, p));
+    }
+  });
+  // H⁺ unidos al anillo, y los dos en tránsito por los semicanales.
+  let u = null;
+  cSites.forEach((site, k) => {
+    const psi = frac((S.turns * TAU + (k * TAU) / C_RING) / TAU) * TAU;
+    const loaded = psi >= PSI_IN && psi < PSI_OUT;
+    carried[k].visible = loaded;
+    if (loaded) site.getWorldPosition(carried[k].position);
+    const w = frac((psi - PSI_OUT) / TAU) * TAU;
+    if (w < STEP) u = w / STEP;
+  });
+  inP.visible = outP.visible = u !== null;
+  if (u !== null) {
+    inP.position.copy(along(inletPath, u)).add(inW(t).multiplyScalar(0.6 * (1 - u)));
+    inP.scale.setScalar(0.3 * smooth(0, 0.12, u));
+    outP.position.copy(along(outletPath, u)).add(outW(t).multiplyScalar(0.6 * u));
+    outP.scale.setScalar(0.3 * (1 - smooth(0.85, 1, u)));
+  }
+  pools.forEach((q) => q.m.position.copy(q.base).add(q.w(t)));
+  for (const f of freeAtp) { const far = Math.hypot(f.g.position.x, f.g.position.z); const fade = Math.min(f.age > 10 ? Math.max(0, 1 - (f.age - 10) / 2) : 1, 1 - smooth(13, 16, far)); f.g.scale.setScalar(fade); }
+}
+
+function readout() {
+  const sign = (v) => (v >= 0 ? "+" : "−") + Math.abs(v);
+  const deg = Math.round(frac(S.turns) * 360) % 360;
+  const dir = S.dp > DP_STALL + 0.5 ? "síntesis" : S.dp < DP_STALL - 0.5 ? "hidrólisis" : "detenido";
+  ui.read.textContent = `γ ${String(deg).padStart(3, " ")}° · ATP ${sign(S.made)} · H⁺ ${sign(S.protons)} · ${dir}`;
+  ui.dpv.textContent = Math.round(S.dp) + " mV";
+  if (S.touring) ui.dp.value = Math.round(S.dp);
+  sites.forEach((s) => { const st = STATE(phaseOf(S.turns, s.i)); const el = ui.chips[s.i]; if (el.dataset.s !== st) { el.dataset.s = st; el.textContent = st; } });
+}
+
+// ---------------- Posproceso ----------------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const gtao = new GTAOPass(scene, camera, 1, 1);
+gtao.updateGtaoMaterial({ radius: 1.2, distanceExponent: 1.4, thickness: 1.5, scale: 1.0, samples: 16 });
+gtao.updatePdMaterial({ radius: 8, samples: 16 });
+gtao.blendIntensity = 0.9;
+composer.addPass(gtao);
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.4, 0.85);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+function resize() {
+  const w = VIDEO ? 1920 : innerWidth, h = VIDEO ? 1080 : innerHeight;
+  renderer.setSize(w, h, !VIDEO);
+  if (VIDEO) { canvas.style.width = "100vw"; canvas.style.height = "100vh"; }
+  composer.setSize(w, h);
+  camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize); resize();
+
+// ---------------- Interacción ----------------
+function stopTour() {
+  if (!S.touring) return;
+  S.touring = false; ui.tour.setAttribute("aria-pressed", "false");
+  S.cut = true; ui.cut.setAttribute("aria-pressed", "true");
+  ui.caption.style.opacity = 0;
+  labels.forEach((l) => (l.want = 1));
+  controls.target.copy(camState.target);
+}
+ui.tour.onclick = () => {
+  if (S.touring) { stopTour(); return; }
+  S.touring = true; S.tourT = 0; S.step = -1; ui.tour.setAttribute("aria-pressed", "true");
+  camState.target.copy(controls.target);
+  const off = camera.position.clone().sub(controls.target);
+  camState.dist = off.length(); camState.el = Math.asin(off.y / camState.dist) / DEG; camState.az = Math.atan2(off.x, off.z) / DEG;
+};
+ui.cut.onclick = () => { S.cut = !S.cut; ui.cut.setAttribute("aria-pressed", String(S.cut)); };
+ui.pause.onclick = () => { S.paused = !S.paused; ui.pause.setAttribute("aria-pressed", String(S.paused)); };
+ui.dp.oninput = () => { stopTour(); S.dpGoal = Number(ui.dp.value); };
+canvas.addEventListener("pointerdown", stopTour);
+canvas.addEventListener("wheel", stopTour, { passive: true });
+addEventListener("keydown", (e) => {
+  if (e.key === " ") { e.preventDefault(); ui.pause.click(); }
+  if (e.key === "ArrowRight" || e.key === "ArrowUp") { stopTour(); S.dpGoal = Math.min(240, S.dpGoal + 5); ui.dp.value = S.dpGoal; }
+  if (e.key === "ArrowLeft" || e.key === "ArrowDown") { stopTour(); S.dpGoal = Math.max(120, S.dpGoal - 5); ui.dp.value = S.dpGoal; }
+});
+
+function frame(dt) {
+  if (!S.paused) step(dt);
+  if (!S.touring) controls.update();
+  pose();
+  readout();
+  composer.render();
+  drawLabels();
+}
+
+if (VIDEO) {
+  const FPS = 30;
+  let done = 0;
+  window.TOTAL_FRAMES = Math.round(TOUR_END * FPS);
+  window.renderFrame = (n) => { while (done < n) { step(1 / FPS); done++; } pose(); readout(); composer.render(); drawLabels(); return done; };
+  window.ready = true;
+} else {
+  let last = performance.now();
+  const loop = () => { const now = performance.now(); frame(Math.min(0.05, (now - last) / 1000)); last = now; requestAnimationFrame(loop); };
+  placeCamera(camState);
+  loop();
+}
+window.__S = S;
+</script>
+</body>
+</html>
